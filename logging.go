@@ -5,6 +5,7 @@
 package clix
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"os"
@@ -69,7 +70,13 @@ func WithLoggingPlugin[T any](global bool, opts *slog.HandlerOptions) Option[T] 
 			kctx.Bind(cli.logHandler)
 			kctx.Bind(cli.logger)
 
-			cli.logger.Debug(
+			// Runs from within kong.Parse, so attribute the entry to where the CLI
+			// was created instead.
+			logAt(
+				context.Background(),
+				cli.logger,
+				cli.callerPC,
+				slog.LevelDebug,
 				"logger initialized",
 				"name", cli.app.Name,
 				"version", cli.app.Version,

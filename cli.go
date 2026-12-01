@@ -52,6 +52,7 @@ type CLI[T any] struct {
 	logHandler        slog.Handler         `kong:"-"`
 	logHandlerOptions *slog.HandlerOptions `kong:"-"`
 	logger            *slog.Logger         `kong:"-"`
+	callerPC          uintptr              `kong:"-"` // Where the CLI was created, for log sources.
 
 	// Context is the context returned by kong after initial parsing.
 	Context *kong.Context `kong:"-"`
@@ -70,7 +71,8 @@ type CLI[T any] struct {
 // Supported struct tags: https://github.com/alecthomas/kong#supported-tags
 func New[T any](options ...Option[T]) *CLI[T] {
 	cli := &CLI[T]{
-		Flags: new(T),
+		Flags:    new(T),
+		callerPC: callerPC(),
 	}
 
 	cli.app = &AppInfo{}

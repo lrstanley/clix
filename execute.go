@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"reflect"
 	"runtime"
 	"runtime/debug"
 	"strings"
@@ -161,21 +162,40 @@ func logAt(ctx context.Context, logger *slog.Logger, pc uintptr, level slog.Leve
 
 // panicPC returns the program counter of the frame that panicked, or 0 if it
 // can't be found. It must be called from a deferred function while panicking.
+//
+// Each PC is resolved individually, the same way [slog.Record.Source] resolves
+// it, and returned as-is ([runtime.Frame.PC] is already adjusted, and would be
+// adjusted a second time by slog).
 func panicPC() uintptr {
 	pcs := make([]uintptr, 64)
-	frames := runtime.CallersFrames(pcs[:runtime.Callers(1, pcs)])
 
 	var panicking bool
-	for {
-		frame, more := frames.Next()
+	for _, pc := range pcs[:runtime.Callers(1, pcs)] {
+		frame, _ := runtime.CallersFrames([]uintptr{pc}).Next()
 		switch {
 		case frame.Function == "runtime.gopanic":
 			panicking = true
 		case panicking && !strings.HasPrefix(frame.Function, "runtime."):
-			return frame.PC
-		}
-		if !more {
-			return 0
+			return pc
 		}
 	}
+	return 0
+}
+
+// pkgPrefix prefixes the names of functions in this package (e.g.
+// "github.com/lrstanley/clix/v2.").
+var pkgPrefix = reflect.TypeFor[AppInfo]().PkgPath() + "."
+
+// callerPC returns the program counter of the first frame on the current
+// goroutine's stack that isn't part of clix, for use as the source of a
+// [slog.Record]. Returns 0 (no source) if there is no such frame.
+func callerPC() uintptr {
+	var pcs [8]uintptr
+	for _, pc := range pcs[:runtime.Callers(2, pcs[:])] { // Skip [runtime.Callers] and callerPC.
+		frame, _ := runtime.CallersFrames([]uintptr{pc}).Next()
+		if frame.Function != "" && !strings.HasPrefix(frame.Function, pkgPrefix) {
+			return pc
+		}
+	}
+	return 0
 }
